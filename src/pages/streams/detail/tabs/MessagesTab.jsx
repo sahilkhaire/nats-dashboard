@@ -9,8 +9,9 @@ import { Button } from '../../../../components/ui/button'
 import { Input } from '../../../../components/ui/input'
 import { formatBytes, formatNumber } from '../../../../utils/byteFormatter'
 import { cn } from '../../../../lib/utils'
+import { normalizeRetention } from '../../../../utils/retention'
 
-const PAGE = 50
+const PAGE = 10
 const MAX_LIVE = 500
 const FILTERS_KEY = 'nats-msg-filters'
 const EMPTY_FILTER = { subject: '', startSeq: '', startTime: '' }
@@ -54,7 +55,10 @@ export function MessagesTab({ stream }) {
   const { confirm } = useConfirmDialog()
   const { notifyError, notifySuccess } = useNotifications()
 
-  const [mode, setMode] = useState('live')
+  const queueLike = normalizeRetention(stream.config?.retention) !== 'limits'
+  const [selectedMode, setMode] = useState('live')
+  // WorkQueue / Interest streams only support Browse: messages leave the stream as they are consumed.
+  const mode = queueLike ? 'history' : selectedMode
   const [paused, setPaused] = useState(false)
   const [messages, setMessages] = useState([])
   const [meta, setMeta] = useState({ firstSeq: 0, lastSeq: 0 })
@@ -216,7 +220,7 @@ export function MessagesTab({ stream }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex rounded-md border border-input bg-background p-0.5 shadow-sm">
           {[
-            ['live', 'Live tail', Radio],
+            ...(queueLike ? [] : [['live', 'Live tail', Radio]]),
             ['history', 'Browse', History],
           ].map(([id, label, Icon]) => (
             <button key={id} type="button" onClick={() => setMode(id)}
@@ -244,9 +248,16 @@ export function MessagesTab({ stream }) {
         </div>
       </div>
 
+      {queueLike && (
+        <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          {normalizeRetention(stream.config?.retention) === 'workqueue' ? 'WorkQueue' : 'Interest'} stream: only Browse is available. Messages are read directly from storage and never consumed.
+          Showing messages still held by the stream, oldest first. Consumers and their delivery state are not affected.
+        </div>
+      )}
+
       {showFilters && (
         <form className="surface-card space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); applyFilters() }}>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className={cn('grid gap-3', queueLike ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
             <div>
               <label className="field-label">Subject filter</label>
               <Input value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} placeholder="orders.> or events.*" className="font-mono" />
@@ -255,10 +266,10 @@ export function MessagesTab({ stream }) {
               <label className="field-label">From sequence</label>
               <Input type="number" min="1" value={draft.startSeq} onChange={(e) => setDraft({ ...draft, startSeq: e.target.value, startTime: '' })} placeholder={`${meta.firstSeq || 1}`} className="font-mono" />
             </div>
-            <div>
+            {!queueLike && <div>
               <label className="field-label">From time</label>
               <Input type="datetime-local" value={draft.startTime} onChange={(e) => setDraft({ ...draft, startTime: e.target.value, startSeq: '' })} />
-            </div>
+            </div>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm">Apply</Button>

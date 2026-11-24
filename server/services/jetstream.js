@@ -1,9 +1,13 @@
 /**
  * JetStream message-fetching service.
- * Creates an ephemeral, ack-less pull consumer, fetches messages, then cleans up.
+ *
+ * - Limits streams: an ephemeral, ack-less pull consumer fetches messages, then is removed.
+ * - WorkQueue / Interest streams: messages are read with STREAM.MSG.GET, which never
+ *   creates a consumer, so browsing cannot consume or remove anything.
  */
 
 import { natsRequest, jsApi } from './nats.js'
+import { HttpError } from '../utils/http.js'
 
 const FETCH_EXPIRES_MS = 3000
 const MAX_TAIL_SCAN = 5000
@@ -77,6 +81,59 @@ async function createTailConsumer(nc, streamName, filter, limit, firstSeq, lastS
   }
 }
 
+export function isLimitsRetention(retention) {
+  const r = String(retention ?? 'limits').toLowerCase()
+  return !r.includes('workqueue') && !r.includes('interest')
+}
+
+/** Parse a raw NATS header block ("NATS/1.0\r\nKey: value\r\n\r\n"). */
+function parseRawHeaders(b64) {
+  const hdrs = {}
+  if (!b64) return hdrs
+  const lines = Buffer.from(b64, 'base64').toString('utf8').split('\r\n').slice(1)
+  for (const line of lines) {
+    const i = line.indexOf(':')
+    if (i <= 0) continue
+    const k = line.slice(0, i).trim()
+    const v = line.slice(i + 1).trim()
+    hdrs[k] = hdrs[k] ? `${hdrs[k]}, ${v}` : v
+  }
+  return hdrs
+}
+
+/** Read a stored message (or the next one at/after `seq` matching `subject`). Null when none. */
+async function getStoredMessage(nc, streamName, seq, subject) {
+  const resp = await natsRequest(nc, `$JS.API.STREAM.MSG.GET.${streamName}`, { seq, next_by_subj: subject || '>' })
+  if (resp?.error) {
+    if (resp.error.code === 404) return null
+    throw new HttpError(502, resp.error.description || 'Message read failed')
+  }
+  const raw = resp.message
+  const decoded = decodePayload({ data: raw.data ? Buffer.from(raw.data, 'base64') : new Uint8Array(0) })
+  const headers = parseRawHeaders(raw.hdrs)
+  return {
+    seq: raw.seq,
+    subject: raw.subject,
+    ...decoded,
+    headers,
+    time: headers['Nats-Time-Stamp'] ? new Date(headers['Nats-Time-Stamp']).toISOString() : (raw.time ?? null),
+  }
+}
+
+/** Non-destructive read for WorkQueue / Interest streams: no consumer is created. */
+async function fetchStoredMessages(nc, streamName, { limit, startSeq, afterSeq, filter, firstSeq, lastSeq }) {
+  let seq = afterSeq != null ? afterSeq + 1 : Math.max(firstSeq, startSeq ?? firstSeq)
+  const messages = []
+  while (messages.length < limit && seq <= lastSeq) {
+    const m = await getStoredMessage(nc, streamName, seq, filter)
+    if (!m) break
+    messages.push(m)
+    seq = m.seq + 1
+  }
+  const hasMore = messages.length === limit && seq <= lastSeq
+  return { messages, firstSeq, lastSeq, hasMore, readMode: 'direct' }
+}
+
 export async function fetchStreamMessages(nc, streamName, opts = {}) {
   const { limit = 50, startSeq, afterSeq, startTime, subject } = opts
   const filter = subject && subject.trim() ? subject.trim() : undefined
@@ -87,6 +144,18 @@ export async function fetchStreamMessages(nc, streamName, opts = {}) {
   const lastSeq  = state.last_seq  || 0
 
   if (lastSeq === 0 || (state.messages ?? 0) === 0) return { messages: [], firstSeq, lastSeq, hasMore: false }
+
+  if (!isLimitsRetention(streamInfo.config?.retention)) {
+    if (startTime) throw new HttpError(400, 'Start time is not supported for WorkQueue / Interest streams; use a start sequence')
+    return fetchStoredMessages(nc, streamName, {
+      limit,
+      startSeq: startSeq != null ? Number(startSeq) : null,
+      afterSeq: afterSeq != null ? Number(afterSeq) : null,
+      filter,
+      firstSeq,
+      lastSeq,
+    })
+  }
 
   const afterSeqNum = afterSeq != null ? Number(afterSeq) : null
   const startSeqNum = startSeq != null ? Number(startSeq) : null
@@ -153,3 +222,4 @@ export async function fetchStreamMessages(nc, streamName, opts = {}) {
   }
   return { messages, firstSeq, lastSeq, hasMore: available > messages.length }
 }
+
