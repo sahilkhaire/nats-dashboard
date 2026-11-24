@@ -63,7 +63,7 @@ export function ConsumersPage() {
             <MetricCard label="Needs attention" value={formatNumber(attention)} tone={attention ? 'warn' : 'ok'} subtext="lagging, stalled or redelivering" />
             <MetricCard label="Pending" value={formatCompact(pending)} subtext="messages not yet delivered" />
             <MetricCard label="Acked / s" value={formatAckRate(rates.combinedOutRate)}
-              subtext={rates.spanMs > 0 ? `delivered ${formatAckRate(rates.combinedInRate)} · ${Math.round(rates.spanMs / 1000)}s avg` : 'collecting samples…'} />
+              subtext={rates.intervalMs > 0 ? `delivered ${formatAckRate(rates.combinedInRate)} · last ${Math.round(rates.intervalMs / 1000)}s` : 'waiting for next refresh…'} />
           </div>
 
           <div className="flex flex-wrap items-start gap-2">

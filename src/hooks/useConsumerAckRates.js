@@ -29,9 +29,7 @@ export function consumerRateKey(c) {
   return c?.stream ? `${c.stream}/${name}` : name
 }
 
-export const DEFAULT_RATE_WINDOW_MS = 30_000
-
-/** Window stores survive page navigation (keyed per connection). */
+/** Previous samples survive page navigation (keyed per connection). */
 const stores = new Map()
 
 const EMPTY = Object.freeze({
@@ -39,41 +37,29 @@ const EMPTY = Object.freeze({
   outRatesByName: new Map(),
   combinedInRate: null,
   combinedOutRate: null,
-  windowMs: DEFAULT_RATE_WINDOW_MS,
-  spanMs: 0,
+  intervalMs: 0,
 })
 
-function windowRate(samples, field) {
-  // Use the oldest and newest sample in the window that both carry the counter.
-  let first = null
-  let last = null
-  for (const s of samples) {
-    if (s[field] == null) continue
-    if (!first) first = s
-    last = s
-  }
-  if (!first || !last || last.t <= first.t) return null
-  return Math.max(0, (last[field] - first[field]) / ((last.t - first.t) / 1000))
+function deltaRate(prev, curr, field) {
+  if (!prev || prev[field] == null || curr[field] == null || curr.t <= prev.t) return null
+  return Math.max(0, (curr[field] - prev[field]) / ((curr.t - prev.t) / 1000))
 }
 
 /**
- * Sliding-window delivery (incoming) and acknowledgement (outgoing) rates per consumer.
+ * Delivery (incoming) and acknowledgement (outgoing) rates per consumer.
  *
- * Every poll adds a sample { t, delivered, ackFloor } per consumer. Samples older than
- * `windowMs` are evicted (keeping one just outside the window so slow polls still yield
- * a rate). The rate is the counter delta across the window divided by its real duration:
+ * Each poll is compared with the previous one:
  *
- *   rate = (seq_newest - seq_oldest) / (t_newest - t_oldest)
+ *   rate = (seq_now - seq_prev) / (t_now - t_prev)
  *
- * This smooths bursty traffic, reports a true 0 for idle consumers once two samples exist,
- * and resets cleanly when a counter goes backwards (consumer recreated).
+ * The first poll has no previous sample, so its rate is null. If a counter goes
+ * backwards (the consumer was recreated), that poll's rate is reported as 0.
  *
  * @param {object[]} consumers — consumer_detail rows (with optional `stream`)
  * @param {number} lastFetch — timestamp of the poll that produced `consumers`
- * @param {string} cacheKey — scope for the stored window (e.g. connection id + stream)
- * @param {{ windowMs?: number }} [options]
+ * @param {string} cacheKey — scope for the stored samples (e.g. connection id + stream)
  */
-export function useConsumerAckRates(consumers, lastFetch, cacheKey, { windowMs = DEFAULT_RATE_WINDOW_MS } = {}) {
+export function useConsumerAckRates(consumers, lastFetch, cacheKey) {
   const localRef = useRef(null)
   const key = cacheKey ?? null
   if (key === null && !localRef.current) localRef.current = { processedAt: null, samples: new Map(), result: EMPTY }
@@ -91,34 +77,22 @@ export function useConsumerAckRates(consumers, lastFetch, cacheKey, { windowMs =
   let sumOut = 0
   let anyIn = false
   let anyOut = false
-  let spanMs = 0
+  let intervalMs = 0
 
   for (const c of consumers) {
     const id = consumerRateKey(c)
     if (!id) continue
-    const delivered = seqScalar(c.delivered)
-    const ackFloor = seqScalar(c.ack_floor)
-    let samples = st.samples.get(id) ?? []
+    const curr = { t: lastFetch, delivered: seqScalar(c.delivered), ackFloor: seqScalar(c.ack_floor) }
+    const prev = st.samples.get(id)
+    nextSamples.set(id, curr)
 
-    const prev = samples[samples.length - 1]
-    if (prev && ((delivered != null && prev.delivered != null && delivered < prev.delivered)
-      || (ackFloor != null && prev.ackFloor != null && ackFloor < prev.ackFloor))) {
-      samples = [] // counters went backwards: consumer was recreated
-    }
-    samples = [...samples, { t: lastFetch, delivered, ackFloor }]
-
-    // Evict samples older than the window, keeping one boundary sample.
-    const cutoff = lastFetch - windowMs
-    while (samples.length > 2 && samples[1].t <= cutoff) samples.shift()
-    nextSamples.set(id, samples)
-
-    const inRate = windowRate(samples, 'delivered')
-    const outRate = windowRate(samples, 'ackFloor')
+    const inRate = deltaRate(prev, curr, 'delivered')
+    const outRate = deltaRate(prev, curr, 'ackFloor')
     inRatesByName.set(id, inRate)
     outRatesByName.set(id, outRate)
     if (inRate != null) { sumIn += inRate; anyIn = true }
     if (outRate != null) { sumOut += outRate; anyOut = true }
-    if (samples.length > 1) spanMs = Math.max(spanMs, samples[samples.length - 1].t - samples[0].t)
+    if (prev) intervalMs = Math.max(intervalMs, curr.t - prev.t)
   }
 
   const result = {
@@ -126,8 +100,7 @@ export function useConsumerAckRates(consumers, lastFetch, cacheKey, { windowMs =
     outRatesByName,
     combinedInRate: anyIn ? sumIn : null,
     combinedOutRate: anyOut ? sumOut : null,
-    windowMs,
-    spanMs,
+    intervalMs,
   }
   const next = { processedAt: lastFetch, samples: nextSamples, result }
   if (key !== null) stores.set(key, next)

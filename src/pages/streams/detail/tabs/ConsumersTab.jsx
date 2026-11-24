@@ -15,7 +15,7 @@ import { formatCompact, formatNumber } from '../../../../utils/byteFormatter'
 export function ConsumersTab({ consumers, lastFetch, stream, onChanged }) {
   const { connection } = useConfig()
   const rates = useConsumerAckRates(consumers, lastFetch, `${connection?.id}:${stream.name}`)
-  const windowLabel = rates.spanMs > 0 ? `avg over last ${Math.round(rates.spanMs / 1000)}s` : 'collecting samples…'
+  const windowLabel = rates.intervalMs > 0 ? `over last ${Math.round(rates.intervalMs / 1000)}s` : 'waiting for next refresh…'
   const { createConsumer, deleteConsumer } = useStreamMutation()
   const { notifyError, notifySuccess } = useNotifications()
   const { confirm } = useConfirmDialog()

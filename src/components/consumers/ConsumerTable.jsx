@@ -154,7 +154,7 @@ export function ConsumerTable({ consumers, showStream = false, rates, onDelete, 
     </div>
     {rates && (
       <p className="text-right text-[11px] text-muted-foreground">
-        Rates are averaged over a {Math.round((rates.windowMs ?? 30000) / 1000)}s sliding window{rates.spanMs > 0 && rates.spanMs < (rates.windowMs ?? 30000) - 1000 ? ` (${Math.round(rates.spanMs / 1000)}s collected so far)` : ''}.
+        {rates.intervalMs > 0 ? `Rates are measured since the previous refresh (${Math.round(rates.intervalMs / 1000)}s ago).` : 'Rates appear after the next refresh.'}
       </p>
     )}
     {totalItems > initialPageSize && (
