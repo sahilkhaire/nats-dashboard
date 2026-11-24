@@ -33,6 +33,7 @@ const LeafNodesPage     = page(() => import('./pages/leafnodes/LeafNodesPage'), 
 const AccountsPage      = page(() => import('./pages/accounts/AccountsPage'), 'AccountsPage')
 const HealthPage        = page(() => import('./pages/health/HealthPage'), 'HealthPage')
 const CliPage           = page(() => import('./pages/cli/CliPage'), 'CliPage')
+const AlertsPage        = page(() => import('./pages/alerts/AlertsPage'), 'AlertsPage')
 const KvPage            = page(() => import('./pages/kv/KvPage'), 'KvPage')
 const ObjectPage        = page(() => import('./pages/objects/ObjectPage'), 'ObjectPage')
 
@@ -113,6 +114,7 @@ function AppContent() {
                   <Route path="/kv"            element={<KvPage />} />
                   <Route path="/objects"       element={<ObjectPage />} />
                   <Route path="/cli"           element={<CliPage />} />
+                  <Route path="/alerts"        element={<AlertsPage />} />
                   <Route path="*"              element={<NotFound />} />
                 </Routes>
               )}

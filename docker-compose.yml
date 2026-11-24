@@ -26,3 +26,15 @@ services:
       PORT: 3000
       DASHBOARD_USERNAME: ${DASHBOARD_USERNAME:-}
       DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
+      # Alerts: channels and rules are kept in a NATS KV bucket by default (see .env.example for other stores).
+      # With NOTIFY_STORE=file they are kept on the volume below.
+      NOTIFY_STORE: ${NOTIFY_STORE:-nats-kv}
+      NOTIFY_DATA_DIR: /app/data/notifications
+      NOTIFY_INTERVAL_MS: ${NOTIFY_INTERVAL_MS:-30000}
+      NOTIFY_TIMEZONE: ${NOTIFY_TIMEZONE:-Asia/Kolkata}
+      DASHBOARD_PUBLIC_URL: ${DASHBOARD_PUBLIC_URL:-}
+    volumes:
+      - dashboard-data:/app/data
+
+volumes:
+  dashboard-data:

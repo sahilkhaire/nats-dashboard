@@ -1,5 +1,6 @@
 import {
   Activity,
+  BellRing,
   Boxes,
   Database,
   FileKey2,
@@ -25,6 +26,7 @@ export const NAV_GROUPS = [
     items: [
       { title: 'Overview', url: '/', icon: Activity, description: 'Server health, throughput and resources' },
       { title: 'Health', url: '/health', icon: HeartPulse, description: 'Health check status' },
+      { title: 'Alerts', url: '/alerts', icon: BellRing, description: 'Alert rules and notification channels' },
     ],
   },
   {

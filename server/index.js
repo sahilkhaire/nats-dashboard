@@ -60,6 +60,7 @@ const handleApi = createApiHandler({
   password: process.env.DASHBOARD_PASSWORD || '',
   secureCookies: process.env.SECURE_COOKIES === 'true',
   version,
+  notifications: true,
 })
 
 const serveStatic = createStaticHandler(DIST_DIR)

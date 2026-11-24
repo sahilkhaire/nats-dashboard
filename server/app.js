@@ -16,6 +16,8 @@ import { registerPublishRoutes }     from './routes/publish.js'
 import { registerCliRoutes }         from './routes/cli.js'
 import { registerKvRoutes }          from './routes/kv.js'
 import { registerObjectRoutes }      from './routes/object.js'
+import { registerNotificationRoutes } from './routes/notifications.js'
+import { createNotificationService } from './notifications/engine.js'
 
 export function createApiHandler({
   loadContexts = () => ({ contexts: [], current: null }),
@@ -24,6 +26,7 @@ export function createApiHandler({
   password = '',
   secureCookies = false,
   version = null,
+  notifications = false,
 } = {}) {
   const auth = createAuthMiddleware({ username, password, secureCookies })
   const conn = createConnectionResolver({ defaults, loadContexts })
@@ -43,6 +46,15 @@ export function createApiHandler({
   registerCliRoutes(router,      { conn })
   registerKvRoutes(router,       { conn })
   registerObjectRoutes(router,   { conn })
+
+  if (notifications) {
+    // One engine per process: a dev-server restart re-runs this, so stop the previous one.
+    globalThis.__natsDashboardNotify?.stop()
+    const notify = createNotificationService({ loadContexts })
+    globalThis.__natsDashboardNotify = notify
+    notify.start()
+    registerNotificationRoutes(router, { notify })
+  }
 
   return async function handleApi(req, res) {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)

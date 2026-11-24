@@ -10,18 +10,11 @@ import { StatusBadge } from '../ui/StatusBadge'
 import { Button } from '../ui/button'
 import { formatCompact, formatNumber } from '../../utils/byteFormatter'
 import { nsToHuman, formatDateTime, timeAgo } from '../../utils/duration'
+import { consumerHealth } from '../../../server/shared/consumerHealth.js'
+
+export { consumerHealth }
 
 const severity = (value, warnAt, dangerAt) => (value >= dangerAt ? 'text-nats-error' : value >= warnAt ? 'text-nats-warn' : 'text-muted-foreground')
-
-export function consumerHealth(c) {
-  if (c.paused) return { status: 'info', label: 'paused' }
-  if ((c.num_pending ?? 0) > 10000 || (c.num_ack_pending ?? 0) >= (c.config?.max_ack_pending > 0 ? c.config.max_ack_pending : Infinity)) {
-    return { status: 'error', label: 'stalled' }
-  }
-  if ((c.num_pending ?? 0) > 1000 || (c.num_redelivered ?? 0) > 0) return { status: 'warn', label: 'lagging' }
-  if (c.push_bound === false && c.config?.deliver_subject) return { status: 'neutral', label: 'unbound' }
-  return { status: 'ok', label: 'ok' }
-}
 
 function Detail({ c }) {
   const cfg = c.config || {}

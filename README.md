@@ -183,6 +183,16 @@ Stream actions: **create, update, purge, delete, duplicate, mirror, seal, leader
 
 These run through the dashboard server using `nats.js`, so you don't need the `nats` CLI installed. See the [KV / Object Store API contract](docs/kv-object-api-contract.md).
 
+### Alerts and notifications
+
+The dashboard server checks alert rules in the background, even when nobody has the dashboard open, and sends alerts to your team's channels.
+
+- **Channels:** Slack (incoming webhook), Google Chat (space webhook) and a generic JSON webhook with custom headers and an optional HMAC signature (`X-Signature-256`). Each channel has a **Send test** button. Saved secrets are never sent back to the browser.
+- **Rules:** stream storage size or % of max bytes, message count or % of max messages, pending messages, no new messages for N minutes, stream missing, replicas not current; consumer pending, ack pending (or at max), no ack progress for N minutes, redeliveries, "stalled" (same as the Consumers page badge), push consumer without subscriber; server unreachable, JetStream storage/memory % of limit, new API errors.
+- **Targets:** one stream or consumer, all of them (`*`), or a pattern like `ORDERS_*`. Each matching stream or consumer gets its own alert.
+- **Behaviour:** optional "only if it lasts N minutes", reminders every N minutes while firing, a resolved notification, warning/critical severity. Alerts persist across restarts without being re-sent.
+- Rules watch the servers configured on the dashboard host (`NATS_URL`, or NATS CLI contexts in dev), not connections saved in a browser.
+
 ### Usability
 
 - **Multiple connections.** Save several NATS servers and switch between them. Saved connections stay in your browser's `localStorage`.
@@ -208,6 +218,16 @@ These run through the dashboard server using `nats.js`, so you don't need the `n
 | `DASHBOARD_USERNAME` | Enables login when set together with `DASHBOARD_PASSWORD` | — |
 | `DASHBOARD_PASSWORD` | Login password | — |
 | `VITE_NATS_URL` | Default monitoring URL in dev mode (`npm run dev`) | `http://localhost:8222` |
+| `NOTIFY_STORE` | Where alert channels, rules and alert state are kept: `nats-kv`, `memory`, `file`, `redis` or `postgres`. `nats-kv` uses a KV bucket on the first configured NATS server (JetStream required); `memory` is lost on restart | `nats-kv` |
+| `NOTIFY_DATA_DIR` | Folder for the `file` store (mount a volume in Docker) | `./data/notifications` |
+| `NOTIFY_KV_CONTEXT` | NATS context that holds the KV bucket for the `nats-kv` store | first configured context |
+| `NOTIFY_KV_BUCKET` | KV bucket for the `nats-kv` store. Anyone with access to that NATS account can read the stored webhook URLs | `nats_dashboard_notify` |
+| `NOTIFY_REDIS_URL` | Redis URL for the `redis` store, e.g. `redis://redis:6379` | — |
+| `NOTIFY_POSTGRES_URL` | Connection string for the `postgres` store (creates table `notify_docs`) | — |
+| `NOTIFY_INTERVAL_MS` | How often rules are checked (minimum 5000) | `30000` |
+| `NOTIFY_ENGINE` | Set to `off` on extra replicas so only one instance sends alerts | `on` |
+| `NOTIFY_TIMEZONE` | Time zone used in alert messages | `Asia/Kolkata` |
+| `DASHBOARD_PUBLIC_URL` | Public dashboard URL, used for "Open dashboard" links in alerts | — |
 
 See [`.env.example`](.env.example) for a full example.
 

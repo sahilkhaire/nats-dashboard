@@ -1,2 +1,4 @@
 dist
 node_modules
+# Alert store (file backend) — contains webhook URLs and secrets
+data/

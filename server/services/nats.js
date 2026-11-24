@@ -170,6 +170,32 @@ async function listAll(nc, subject, key) {
   return out
 }
 
+/**
+ * Every stream (config, state, cluster) and, when `consumers` is set, each stream's consumers.
+ * Shared by the /jsz fallback and the alert engine.
+ */
+export async function listStreamDetails(nc, { consumers = false } = {}) {
+  const streams = await listAll(nc, '$JS.API.STREAM.LIST', 'streams')
+  return Promise.all(streams.map(async (s) => {
+    const detail = {
+      name: s.config.name,
+      created: s.created,
+      config: s.config,
+      state: s.state,
+      cluster: s.cluster,
+      consumer_count: s.state?.consumer_count || 0,
+    }
+    if (consumers) {
+      try {
+        detail.consumer_detail = await listAll(nc, `$JS.API.CONSUMER.LIST.${s.config.name}`, 'consumers')
+      } catch {
+        detail.consumer_detail = []
+      }
+    }
+    return detail
+  }))
+}
+
 async function handleJsz(nc, options = {}) {
   const apiInfo = await natsRequest(nc, '$JS.API.INFO')
   if (apiInfo.error) throw new Error(apiInfo.error.description || 'JetStream API error')
@@ -197,32 +223,13 @@ async function handleJsz(nc, options = {}) {
   }
 
   if (options.streams || options.accounts) {
-    const streams = await listAll(nc, '$JS.API.STREAM.LIST', 'streams')
+    const streamDetails = await listStreamDetails(nc, { consumers: options.consumers })
     let totalMessages = 0
     let totalBytes = 0
-
-    const streamDetails = await Promise.all(
-      streams.map(async (s) => {
-        totalMessages += s.state?.messages ?? 0
-        totalBytes += s.state?.bytes ?? 0
-        const detail = {
-          name: s.config.name,
-          created: s.created,
-          config: s.config,
-          state: s.state,
-          cluster: s.cluster,
-          consumer_count: s.state?.consumer_count || 0,
-        }
-        if (options.consumers) {
-          try {
-            detail.consumer_detail = await listAll(nc, `$JS.API.CONSUMER.LIST.${s.config.name}`, 'consumers')
-          } catch {
-            detail.consumer_detail = []
-          }
-        }
-        return detail
-      })
-    )
+    for (const s of streamDetails) {
+      totalMessages += s.state?.messages ?? 0
+      totalBytes += s.state?.bytes ?? 0
+    }
     result.total_messages ??= totalMessages
     result.total_message_bytes ??= totalBytes
     result.account_details = [{ name: 'default', stream_detail: streamDetails }]

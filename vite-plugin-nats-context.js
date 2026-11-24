@@ -57,6 +57,7 @@ export function natsContextPlugin() {
         version,
         username: process.env.DASHBOARD_USERNAME || '',
         password: process.env.DASHBOARD_PASSWORD || '',
+        notifications: true,
       })
 
       server.middlewares.use(async (req, res, next) => {
