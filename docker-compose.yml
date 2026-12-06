@@ -26,6 +26,8 @@ services:
       PORT: 3000
       DASHBOARD_USERNAME: ${DASHBOARD_USERNAME:-}
       DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
+      SECURE_COOKIES: ${SECURE_COOKIES:-false}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
       # Alerts: channels and rules are kept in a NATS KV bucket by default (see .env.example for other stores).
       # With NOTIFY_STORE=file they are kept on the volume below.
       NOTIFY_STORE: ${NOTIFY_STORE:-nats-kv}
