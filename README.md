@@ -93,7 +93,7 @@ npm run build
 npm run start             # http://0.0.0.0:3000
 ```
 
-The dev server binds to `0.0.0.0`, so other machines on your network can open `http://<your-ip>:5173`.
+The dev server listens on `localhost` only, because it uses your local NATS contexts and their credentials. To open it from other machines on purpose, run `DEV_HOST=0.0.0.0 npm run dev` (and set `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD`).
 
 ---
 
@@ -197,7 +197,7 @@ The dashboard server checks alert rules in the background, even when nobody has 
 
 - **Multiple connections.** Save several NATS servers and switch between them. Saved connections stay in your browser's `localStorage`.
 - **NATS CLI context support.** Reads your existing `nats context` profiles automatically.
-- **Built-in NATS CLI console.** Run `nats` commands from the browser (requires the `nats` binary on the dashboard host).
+- **Built-in NATS CLI console.** Run `nats` commands from the browser (requires the `nats` binary on the dashboard host). Commands run against the selected connection in an empty sandbox folder, without the dashboard's own credentials. Commands that touch the host's files or run programs are refused: `reply`, `context`, `auth`, `audit`, `schema`, `bench`, `stream`/`account` `backup`/`restore`, `object get`/`put`, `server run`/`generate`, file flags such as `--creds`, `--config`, `--output`, `--dump`, and `@file` arguments.
 - **Optional login.** Protect the dashboard with a username and password, checked on the server.
 - **Dark and light themes,** sortable tables, regex search, pagination, and configurable refresh intervals.
 
@@ -217,6 +217,9 @@ The dashboard server checks alert rules in the background, even when nobody has 
 | `PORT` | Port the dashboard listens on | `3000` |
 | `DASHBOARD_USERNAME` | Enables login when set together with `DASHBOARD_PASSWORD` | — |
 | `DASHBOARD_PASSWORD` | Login password | — |
+| `SECURE_COOKIES` | Set to `true` to mark the session cookie `Secure` (when served over HTTPS) | `false` |
+| `ALLOWED_HOSTS` | Optional. Comma-separated host names, IPs or `*.example.com` patterns the dashboard may connect to (NATS, monitoring and the CLI's `--server`). Configured servers are always allowed. Unset means any host | — |
+| `DEV_HOST` | Address the dev server (`npm run dev`) listens on. Set `0.0.0.0` to expose it on your network | `localhost` |
 | `VITE_NATS_URL` | Default monitoring URL in dev mode (`npm run dev`) | `http://localhost:8222` |
 | `NOTIFY_STORE` | Where alert channels, rules and alert state are kept: `nats-kv`, `memory`, `file`, `redis` or `postgres`. `nats-kv` uses a KV bucket on the first configured NATS server (JetStream required); `memory` is lost on restart | `nats-kv` |
 | `NOTIFY_DATA_DIR` | Folder for the `file` store (mount a volume in Docker) | `./data/notifications` |
@@ -319,7 +322,16 @@ No. NATS Dashboard reads the NATS monitoring endpoints directly. For long-term m
 
 ### Is it secure to expose?
 
-Set `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD` to require login. Credentials are checked on the server and never sent to the browser, and repeated failed logins are rate-limited. For public deployments, also put it behind HTTPS and a reverse proxy.
+Set `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD` to require login. Credentials are checked on the server and never sent to the browser, and repeated failed logins are rate-limited. For public deployments, also put it behind HTTPS and a reverse proxy, and set `SECURE_COOKIES=true`.
+
+Without login, anyone who can reach the port can manage your NATS servers, and the server logs a warning at startup. Other protections are always on:
+
+- The API refuses cross-site requests: state-changing calls must come from the dashboard's own origin, and POSTs must be `application/json`.
+- Credentials configured on the server (`NATS_TOKEN`, NATS contexts) are only sent to the NATS host they belong to, never to a server URL picked in the browser.
+- The monitoring proxy only calls the allowed monitoring endpoints on a plain `http(s)://host:port` address and does not follow redirects.
+- Responses carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+
+By default the dashboard connects to any NATS or monitoring address a signed-in user enters. Set `ALLOWED_HOSTS` (for example `ALLOWED_HOSTS=*.nats.internal,10.0.0.5`) to limit it to your configured servers plus those hosts.
 
 ### Is it free for commercial use?
 
