@@ -11,6 +11,7 @@ import { join } from 'path'
 
 import { createApiHandler } from './server/app.js'
 import { toMonitoringUrl }  from './server/services/nats.js'
+import { parseAllowedHosts } from './server/services/connection.js'
 
 function loadNatsContexts() {
   const home       = process.env.HOME || process.env.USERPROFILE
@@ -58,6 +59,7 @@ export function natsContextPlugin() {
         username: process.env.DASHBOARD_USERNAME || '',
         password: process.env.DASHBOARD_PASSWORD || '',
         notifications: true,
+        allowedHosts: parseAllowedHosts(process.env.ALLOWED_HOSTS),
       })
 
       server.middlewares.use(async (req, res, next) => {

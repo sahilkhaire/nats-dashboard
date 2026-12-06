@@ -12,6 +12,7 @@
  *   DASHBOARD_USERNAME  — Login username (enables auth when set)
  *   DASHBOARD_PASSWORD  — Login password (required when DASHBOARD_USERNAME is set)
  *   SECURE_COOKIES      — "true" to mark the session cookie Secure (when served over HTTPS)
+ *   ALLOWED_HOSTS       — optional comma-separated hosts / *.domain patterns the dashboard may connect to
  */
 
 import { createServer }   from 'http'
@@ -22,6 +23,7 @@ import { join }           from 'path'
 import { createApiHandler }    from './app.js'
 import { createStaticHandler } from './middleware/static.js'
 import { toMonitoringUrl }     from './services/nats.js'
+import { parseAllowedHosts }   from './services/connection.js'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
@@ -61,11 +63,21 @@ const handleApi = createApiHandler({
   secureCookies: process.env.SECURE_COOKIES === 'true',
   version,
   notifications: true,
+  allowedHosts: parseAllowedHosts(process.env.ALLOWED_HOSTS),
 })
 
 const serveStatic = createStaticHandler(DIST_DIR)
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+  'Cross-Origin-Opener-Policy': 'same-origin',
+}
+
 const server = createServer(async (req, res) => {
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v)
   try {
     if (await handleApi(req, res)) return
     const pathname = new URL(req.url || '/', 'http://localhost').pathname
@@ -89,5 +101,7 @@ const server = createServer(async (req, res) => {
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`NATS Dashboard ${version ? `v${version} ` : ''}listening on http://0.0.0.0:${PORT}`)
   if (process.env.DASHBOARD_USERNAME && process.env.DASHBOARD_PASSWORD) console.log('Login protection enabled (DASHBOARD_USERNAME/DASHBOARD_PASSWORD)')
+  else console.warn('WARNING: login is disabled. Anyone who can reach this port can manage your NATS servers. Set DASHBOARD_USERNAME and DASHBOARD_PASSWORD.')
+  if (process.env.ALLOWED_HOSTS) console.log(`Connections limited to configured servers and ALLOWED_HOSTS: ${process.env.ALLOWED_HOSTS}`)
   if (!NATS_URL) console.warn('NATS_URL not set — add a connection from the dashboard UI, or set NATS_URL/NATS_TOKEN.')
 })
