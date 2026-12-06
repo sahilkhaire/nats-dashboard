@@ -19,6 +19,30 @@ import { registerObjectRoutes }      from './routes/object.js'
 import { registerNotificationRoutes } from './routes/notifications.js'
 import { createNotificationService } from './notifications/engine.js'
 
+const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+/**
+ * Reject cross-site API calls: a browser always sends Origin on cross-origin requests,
+ * and requiring a JSON content type on POST forces a CORS preflight, which this server never allows.
+ */
+function checkCrossSite(req) {
+  if (req.headers['sec-fetch-site'] === 'cross-site') return 'Cross-site requests are not allowed'
+  const origin = req.headers.origin
+  if (origin && STATE_CHANGING.has(req.method)) {
+    let originHost
+    try { originHost = new URL(origin).host } catch { return 'Invalid Origin header' }
+    const hosts = [req.headers.host, req.headers['x-forwarded-host']]
+      .flatMap((h) => String(h || '').split(','))
+      .map((h) => h.trim())
+      .filter(Boolean)
+    if (!hosts.includes(originHost)) return 'Cross-origin requests are not allowed'
+  }
+  if (req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) {
+    return 'Content-Type must be application/json'
+  }
+  return null
+}
+
 export function createApiHandler({
   loadContexts = () => ({ contexts: [], current: null }),
   defaults = {},
@@ -27,9 +51,10 @@ export function createApiHandler({
   secureCookies = false,
   version = null,
   notifications = false,
+  allowedHosts = [],
 } = {}) {
   const auth = createAuthMiddleware({ username, password, secureCookies })
-  const conn = createConnectionResolver({ defaults, loadContexts })
+  const conn = createConnectionResolver({ defaults, loadContexts, allowedHosts })
 
   const routes = []
   const add = (method) => (path, handler) => {
@@ -61,6 +86,15 @@ export function createApiHandler({
     const pathname = url.pathname
     const method = req.method
     if (!pathname.startsWith('/api/')) return false
+
+    // ── Cross-site request protection ─────────────────────────────────────────
+    // Without these checks any web page the operator visits could send a "simple"
+    // text/plain POST to the dashboard (it has no session cookie when auth is off).
+    const csrfError = checkCrossSite(req)
+    if (csrfError) {
+      sendJson(res, 403, { error: csrfError })
+      return true
+    }
 
     // ── Auth endpoints (unauthenticated) ──────────────────────────────────────
     if (pathname === '/api/auth/me' && method === 'GET') {

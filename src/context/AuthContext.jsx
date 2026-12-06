@@ -51,7 +51,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(async () => {
-    try { await fetch('/api/logout', { method: 'POST', credentials: 'include' }) } catch { /* ignore */ }
+    try { await fetch('/api/logout', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }) } catch { /* ignore */ }
     setAuthenticated(false)
   }, [])
 

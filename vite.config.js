@@ -10,12 +10,15 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  // The dev server uses your local NATS contexts (with their credentials) and has no login
+  // unless DASHBOARD_USERNAME/PASSWORD are set, so it listens on localhost only.
+  // Set DEV_HOST=0.0.0.0 to expose it on your network on purpose.
   server: {
-    host: '0.0.0.0',  // Accessible from any machine on the network
+    host: process.env.DEV_HOST || 'localhost',
     port: 5173,
   },
   preview: {
-    host: '0.0.0.0',  // Preview also accessible externally
+    host: process.env.DEV_HOST || 'localhost',
     port: 5173,
   },
 })

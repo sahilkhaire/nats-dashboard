@@ -11,12 +11,29 @@ import { getQuery, sendJson, route, HttpError } from '../utils/http.js'
 
 const ALLOWED_ENDPOINTS = new Set(['varz', 'connz', 'routez', 'gatewayz', 'leafz', 'subsz', 'accountz', 'accstatz', 'jsz', 'healthz'])
 
+/**
+ * Build the monitoring URL so only an allowlisted endpoint on the given origin can be reached:
+ * no credentials, query or fragment in the base (a "#" or "?" would cut off the endpoint path).
+ */
+export function monitoringTarget(monitoringBase, path) {
+  let u
+  try { u = new URL(monitoringBase) } catch { throw new HttpError(400, 'Invalid monitoring URL') }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new HttpError(400, 'Monitoring URL must use http or https')
+  if (u.username || u.password || u.search || u.hash || monitoringBase.includes('#') || monitoringBase.includes('?')) {
+    throw new HttpError(400, 'Monitoring URL must be a plain http(s)://host:port address')
+  }
+  const [endpoint, query = ''] = path.split('?')
+  const target = new URL(`${u.pathname.replace(/\/$/, '')}/${endpoint.replace(/^\/+/, '')}`, u.origin)
+  target.search = new URLSearchParams(query).toString()
+  return target
+}
+
 async function fetchFromMonitoringHttp(monitoringBase, path) {
-  const base = monitoringBase.replace(/\/$/, '')
-  const target = `${base}${path}`
+  const target = monitoringTarget(monitoringBase, path)
+  const base = target.origin
   let resp
   try {
-    resp = await fetch(target, { signal: AbortSignal.timeout(10000) })
+    resp = await fetch(target, { signal: AbortSignal.timeout(10000), redirect: 'error' })
   } catch (err) {
     const reason = err?.cause?.code || err?.name || err?.message
     throw new HttpError(502, `Cannot reach monitoring endpoint ${base} (${reason})`, { hint: 'PORT_BLOCKED' })
