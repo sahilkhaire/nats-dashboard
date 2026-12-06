@@ -33,7 +33,8 @@ const COLUMNS = [
   { key: 'storage',       label: 'Storage',   default: true },
   { key: 'messages',      label: 'Messages',  default: true },
   { key: 'bytes',         label: 'Size',      default: true },
-  { key: 'msgs_per_sec',  label: 'Msgs/s',    default: true },
+  { key: 'msgs_per_sec',  label: 'In msg/s',  default: true },
+  { key: 'out_msgs_per_sec', label: 'Out msg/s', default: true },
   { key: 'bytes_per_sec', label: 'Bytes/s',   default: false },
   { key: 'traffic',       label: 'Traffic',   default: true },
   { key: 'consumers',     label: 'Consumers', default: true },
@@ -101,6 +102,7 @@ export function StreamsPage() {
         case 'msgs_per_sec':
         case 'traffic': return rateOf(s.name)?.msgsPerSec ?? 0
         case 'bytes_per_sec': return rateOf(s.name)?.bytesPerSec ?? 0
+        case 'out_msgs_per_sec': return rateOf(s.name)?.outMsgsPerSec ?? 0
         case 'last_ts': return s.state?.last_ts ? new Date(s.state.last_ts).getTime() : 0
         default: return s.state?.[key] ?? 0
       }
@@ -109,14 +111,17 @@ export function StreamsPage() {
   const { pagedData, page, pageSize, totalPages, totalItems, setPage, setPageSize } = usePagination(sortedData, 25)
 
   const totals = useMemo(() => {
-    let messages = 0, bytes = 0, rate = 0
+    let messages = 0, bytes = 0, rate = 0, outRate = 0, sampled = false
     for (const s of allStreams) {
       if (s.kind !== 'stream') continue
       messages += s.state?.messages ?? 0
       bytes += s.state?.bytes ?? 0
-      rate += rateOf(s.name)?.msgsPerSec ?? 0
+      const r = rateOf(s.name)
+      if (r) sampled = true
+      rate += r?.msgsPerSec ?? 0
+      outRate += r?.outMsgsPerSec ?? 0
     }
-    return { messages, bytes, rate }
+    return { messages, bytes, rate: sampled ? rate : null, outRate: sampled ? outRate : null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allStreams, series])
 
@@ -179,11 +184,12 @@ export function StreamsPage() {
       />
       <PollState data={data} error={error} onRetry={refetch}>
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
             <MetricCard label="Streams" value={formatNumber(counts.stream)} subtext={`${counts.kv} KV · ${counts.object} object stores`} />
             <MetricCard label="Messages" value={formatCompact(totals.messages)} subtext={totals.messages >= 1000 ? formatNumber(totals.messages) : 'in user streams'} />
             <MetricCard label="Stored" value={formatBytes(totals.bytes)} />
-            <MetricCard label="Ingest" value={formatRate(totals.rate)} subtext="across all streams" />
+            <MetricCard label="In" value={totals.rate == null ? 'collecting…' : formatRate(totals.rate)} subtext="messages stored per second, all streams" />
+            <MetricCard label="Out" value={totals.outRate == null ? 'collecting…' : formatRate(totals.outRate)} subtext="deliveries to consumers per second" />
           </div>
 
           <div className="flex flex-wrap items-start gap-2">
@@ -247,7 +253,8 @@ export function StreamsPage() {
                     {show('storage') && th('storage', 'Storage')}
                     {show('messages') && th('messages', 'Messages')}
                     {show('bytes') && th('bytes', 'Size')}
-                    {show('msgs_per_sec') && th('msgs_per_sec', 'Msgs/s')}
+                    {show('msgs_per_sec') && th('msgs_per_sec', 'In msg/s')}
+                    {show('out_msgs_per_sec') && th('out_msgs_per_sec', 'Out msg/s')}
                     {show('bytes_per_sec') && th('bytes_per_sec', 'Bytes/s')}
                     {show('traffic') && th('traffic', 'Traffic')}
                     {show('consumers') && th('consumers', 'Consumers')}
@@ -294,6 +301,14 @@ export function StreamsPage() {
                         {show('messages') && <td className="font-mono tabular" title={formatNumber(s.state?.messages)}>{formatCompact(s.state?.messages ?? 0)}</td>}
                         {show('bytes') && <td className="font-mono text-xs tabular">{formatBytes(s.state?.bytes ?? 0)}</td>}
                         {show('msgs_per_sec') && <td className={`font-mono text-xs tabular ${r?.msgsPerSec > 0 ? 'text-foreground' : 'text-muted-foreground'}`}>{r ? formatRate(r.msgsPerSec, '') : '—'}</td>}
+                        {show('out_msgs_per_sec') && (
+                          <td
+                            className={`font-mono text-xs tabular ${r?.outMsgsPerSec > 0 ? 'text-foreground' : 'text-muted-foreground'}`}
+                            title={r && !r.consumers ? 'No consumers on this stream' : 'Deliveries to consumers per second (includes redeliveries; counted once per consumer)'}
+                          >
+                            {!r ? '—' : r.consumers ? formatRate(r.outMsgsPerSec, '') : 'no consumers'}
+                          </td>
+                        )}
                         {show('bytes_per_sec') && <td className="font-mono text-xs tabular text-muted-foreground">{r ? formatBytesRate(r.bytesPerSec) : '—'}</td>}
                         {show('traffic') && <td><Sparkline points={series.get(s.name)?.slice(1)} dataKey="msgsPerSec" format={(v) => formatRate(v)} /></td>}
                         {show('consumers') && <td className="font-mono text-xs tabular">{s.state?.consumer_count ?? 0}</td>}
@@ -326,7 +341,7 @@ export function StreamsPage() {
           {totalItems > 25 && (
             <PaginationBar page={page} totalPages={totalPages} totalItems={totalItems} pageSize={pageSize} onPage={setPage} onPageSize={setPageSize} pageSizes={[25, 50, 100, 250]} />
           )}
-          {lastFetch && <p className="text-right text-[11px] text-muted-foreground">Rates are computed between refreshes and need two samples.</p>}
+          {lastFetch && <p className="text-right text-[11px] text-muted-foreground">Rates compare each refresh with the previous one, so they need two refreshes. In = messages stored; Out = deliveries to consumers.</p>}
         </div>
       </PollState>
 

@@ -11,14 +11,23 @@ function emptyState() {
 /**
  * Maintains bounded, per-stream rolling timeseries computed from successive /jsz snapshots.
  *
- * Ingress is derived from `last_seq` (messages appended), not `messages`, so streams
+ * Every rate compares this poll with the previous one (no averaging window):
+ *
+ *   rate = (counter_now - counter_prev) / (t_now - t_prev)
+ *
+ * In (ingest) is derived from `last_seq` (messages appended), not `messages`, so streams
  * sitting at their limits — where old messages are discarded as new ones arrive —
  * still report traffic.
+ *
+ * Out (delivery) is the sum over the stream's consumers of each consumer's
+ * `delivered.consumer_seq` delta, i.e. deliveries per second including redeliveries.
+ * A message read by two consumers counts twice. Consumers that are new in this poll,
+ * or whose counter went backwards (recreated), add nothing for that poll.
  *
  * The computation is keyed on `lastFetch`, so re-renders (and React StrictMode's
  * double render) never insert extra samples or zero-length intervals.
  *
- * Point shape: { ts, msgsPerSec, bytesPerSec, backlogPending, ackPending, redeliveredDelta, messages }
+ * Point shape: { ts, msgsPerSec, bytesPerSec, outMsgsPerSec, backlogPending, ackPending, redeliveredDelta, messages, consumers }
  *
  * @returns {Map<string, Array<object>>}
  */
@@ -55,15 +64,20 @@ export function useStreamTimeseries(streams, lastFetch, options = {}) {
     let backlogPending = 0
     let ackPending = 0
     let redeliveredTotal = 0
+    const deliveredByConsumer = new Map()
     for (const consumer of consumers) {
       backlogPending += consumer.num_pending ?? 0
       ackPending += consumer.num_ack_pending ?? 0
       redeliveredTotal += consumer.num_redelivered ?? 0
+      const id = consumer.name ?? consumer.config?.durable_name ?? consumer.config?.name
+      const delivered = Number(consumer.delivered?.consumer_seq)
+      if (id != null && Number.isFinite(delivered)) deliveredByConsumer.set(String(id), delivered)
     }
 
     const prev = state.prevByName.get(name)
     let msgsPerSec = 0
     let bytesPerSec = 0
+    let outMsgsPerSec = 0
     let redeliveredDelta = 0
     if (prev && elapsed > 0) {
       // Sequence resets (stream recreated / purged with seq) count as zero traffic.
@@ -73,20 +87,28 @@ export function useStreamTimeseries(streams, lastFetch, options = {}) {
       msgsPerSec = seqDelta / elapsed
       bytesPerSec = Math.max(byteDelta, seqDelta * avgSize) / elapsed
       redeliveredDelta = Math.max(0, redeliveredTotal - prev.redeliveredTotal)
+      let deliveredDelta = 0
+      for (const [id, delivered] of deliveredByConsumer) {
+        const before = prev.deliveredByConsumer?.get(id)
+        if (before != null) deliveredDelta += Math.max(0, delivered - before)
+      }
+      outMsgsPerSec = deliveredDelta / elapsed
     }
 
-    const point = { ts: lastFetch, msgsPerSec, bytesPerSec, backlogPending, ackPending, redeliveredDelta, messages }
+    const point = {
+      ts: lastFetch, msgsPerSec, bytesPerSec, outMsgsPerSec, backlogPending, ackPending, redeliveredDelta, messages, consumers: consumers.length,
+    }
     const prior = state.seriesByName.get(name) ?? []
     const merged = prev ? [...prior, point] : [point]
     nextSeriesByName.set(name, merged.length > maxPoints ? merged.slice(merged.length - maxPoints) : merged)
-    nextPrevByName.set(name, { lastSeq, bytes, redeliveredTotal })
+    nextPrevByName.set(name, { lastSeq, bytes, redeliveredTotal, deliveredByConsumer })
   }
 
   stateRef.current = { processedAt: lastFetch, prevByName: nextPrevByName, seriesByName: nextSeriesByName }
   return nextSeriesByName
 }
 
-/** Latest rate sample per stream: Map<name, { msgsPerSec, bytesPerSec }> (null until two samples exist). */
+/** Latest rate sample per stream: Map<name, { msgsPerSec, bytesPerSec, outMsgsPerSec }> (null until two samples exist). */
 export function latestRates(seriesByName) {
   const out = new Map()
   for (const [name, points] of seriesByName) {

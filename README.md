@@ -103,7 +103,7 @@ The dev server listens on `localhost` only, because it uses your local NATS cont
   <tr>
     <td width="50%">
       <img src="docs/screenshots/streams.png" alt="NATS JetStream streams list with message counts, storage size, ingest rate and consumers" />
-      <p align="center"><b>JetStream streams</b>: every stream with message count, size and live ingest rate</p>
+      <p align="center"><b>JetStream streams</b>: every stream with message count, size and live in/out message rates</p>
     </td>
     <td width="50%">
       <img src="docs/screenshots/stream-detail.png" alt="NATS JetStream stream detail page with ingest rate, bandwidth, consumer backlog and redelivery charts" />
@@ -163,6 +163,8 @@ The dev server listens on `localhost` only, because it uses your local NATS cont
 | **Health** | `/healthz` status for the server and JetStream |
 
 ### JetStream stream management
+
+The streams list shows live **In msg/s** (messages stored, from `last_seq`) and **Out msg/s** (deliveries to consumers, summed across each stream's consumers, including redeliveries) per stream, with totals at the top. Rates compare each refresh with the previous one; there is no averaging window.
 
 Each stream has a detail page with these tabs:
 
