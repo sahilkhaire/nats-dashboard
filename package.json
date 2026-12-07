@@ -1,7 +1,7 @@
 {
   "name": "nats-dashboard",
   "private": true,
-  "version": "0.0.14",
+  "version": "0.0.15",
   "description": "Open-source web UI to monitor and manage NATS servers, JetStream streams and consumers, KV and Object Store.",
   "keywords": [
     "nats",

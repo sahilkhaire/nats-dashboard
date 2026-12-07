@@ -1,5 +1,12 @@
 import { assertHttpUrl, postJson } from './http.js'
 
+/** Emoji shown before the title: severity while firing, status otherwise. */
+function emojiFor(alert) {
+  if (alert.status === 'resolved') return '✅'
+  if (alert.status === 'test') return '🔔'
+  return alert.severity === 'critical' ? '🔴' : '🟠'
+}
+
 export const googlechat = {
   type: 'googlechat',
   label: 'Google Chat',
@@ -12,7 +19,7 @@ export const googlechat = {
   },
   async send(cfg, alert) {
     const lines = [
-      `*${alert.title}*`,
+      `${emojiFor(alert)} *${alert.title}*`,
       alert.summary,
       ...alert.details.map(([k, v]) => `• ${k}: ${v}`),
       alert.url ? `${alert.timeText} · <${alert.url}|Open dashboard>` : alert.timeText,
